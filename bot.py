@@ -1,5 +1,5 @@
 """Oyun kanalı botu: butonla oyun permi verir, /oyun ile duyuru açar."""
-import re, time
+import os, re, time
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -11,6 +11,7 @@ from discord.ext import tasks
 ROLE = "gamers"          # butonun verdiği, duyuruda etiketlenen ve /oyun için gereken rol
 COOLDOWN = 10 * 60       # aynı kişinin iki duyurusu arasındaki en az süre (saniye)
 JOIN = "✅"              # duyuruya katılma emojisi
+PANEL_ID = "oyun:perm"   # değişirse eski paneller tanınmaz
 TZ = ZoneInfo("Europe/Istanbul")
 HERE = Path(__file__).parent
 
@@ -27,8 +28,25 @@ def announcement(role, user, oyun, starts):
 
 def start_of(text):
     """Duyuru metnindeki oyun zamanı; mesaj duyuru değilse None. announcement() ile aynı biçimi bekler."""
-    m = re.search(r"(\d\d\.\d\d\.\d{4}), saat (\d\d:\d\d)\.\nKatılmak", text)
-    return parse_time(*m.groups()) if m else None
+    # yalnızca metnin sonundaki zaman: oyun adına yazılmış sahte tarih sayılmaz
+    m = re.search(r"(\d\d\.\d\d\.\d{4}), saat (\d\d:\d\d)\.\nKatılmak[^\n]*\Z", text)
+    try:
+        return parse_time(*m.groups()) if m else None
+    except ValueError:
+        return None
+
+
+def is_panel(message):
+    return any(getattr(c, "custom_id", None) == PANEL_ID for row in message.components for c in getattr(row, "children", []))
+
+
+def read_token():
+    """Barındırma sitesinde DISCORD_TOKEN, yerelde token.txt."""
+    file = HERE / "token.txt"
+    token = os.environ.get("DISCORD_TOKEN", "").strip() or (file.read_text().strip() if file.exists() else "")
+    if not token:
+        raise SystemExit("Token yok: DISCORD_TOKEN ortam değişkenini ayarla ya da token.txt dosyasına yaz.")
+    return token
 
 
 def gamer_role(guild):
@@ -43,7 +61,7 @@ class PanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    @discord.ui.button(label="Oyun permi al", emoji="🎮", style=discord.ButtonStyle.success, custom_id="oyun:perm")
+    @discord.ui.button(label="Oyun permi al", emoji="🎮", style=discord.ButtonStyle.success, custom_id=PANEL_ID)
     async def perm(self, interaction, button):
         role = gamer_role(interaction.guild)
         if role is None:
@@ -74,12 +92,12 @@ class Bot(discord.Client):
         print(f"{self.user} hazır.")
 
     async def find_panel(self, guild):
-        """Botun sabitlenmiş en yeni mesajının bulunduğu kanal."""
+        """Botun sabitlenmiş en yeni panelinin bulunduğu kanal."""
         newest = 0
         for channel in guild.text_channels:
             try:
                 async for m in channel.pins():
-                    if m.author.id == self.user.id and m.id > newest:
+                    if m.author.id == self.user.id and is_panel(m) and m.id > newest:
                         newest, self.panels[guild.id] = m.id, channel.id
             except discord.Forbidden:
                 pass  # bot bu kanalı göremiyor
@@ -88,8 +106,7 @@ class Bot(discord.Client):
 
     async def tend(self, message):
         """Saati gelen duyuruyu siler, açık duyurunun emoji sayısını doğru tutar."""
-        starts = start_of(message.content)
-        if message.author.id != self.user.id or starts is None:
+        if message.author.id != self.user.id or (starts := start_of(message.content)) is None:
             return
         if starts.timestamp() <= time.time():
             return await message.delete()
@@ -154,6 +171,9 @@ async def oyun(interaction: discord.Interaction, oyun: app_commands.Range[str, 1
         return await whisper(interaction, "Oyun kanalı bulunamadı. Bir yönetici oyun kanalında `/panel` yazmalı.")
     if channel_id != interaction.channel_id:
         return await whisper(interaction, f"Bu komut yalnızca <#{channel_id}> kanalında çalışır.")
+    oyun = " ".join(oyun.split())  # satır sonları duyurunun biçimini bozmasın
+    if not oyun:
+        return await whisper(interaction, "Oyunun adını yaz.")
     role = gamer_role(interaction.guild)
     if role is None or role not in interaction.user.roles:
         return await whisper(interaction, "Önce sabit mesajdaki butondan oyun permi almalısın.")
@@ -187,7 +207,4 @@ async def oyun(interaction: discord.Interaction, oyun: app_commands.Range[str, 1
 
 
 if __name__ == "__main__":
-    token = (HERE / "token.txt").read_text().strip()
-    if not token:
-        raise SystemExit("token.txt boş: Discord bot token'ını içine yapıştır.")
-    bot.run(token)
+    bot.run(read_token())

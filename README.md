@@ -11,7 +11,8 @@ Veritabanı yoktur, bütün bilgi Discord mesajlarında durur.
 
 ## Kurulum
 
-1. [Developer Portal](https://discord.com/developers/applications)'da bot oluştur, token'ı `token.txt` dosyasına yaz.
+1. [Developer Portal](https://discord.com/developers/applications)'da bot oluştur, token'ı `token.txt` dosyasına yaz
+   ya da `DISCORD_TOKEN` ortam değişkenine koy.
 2. Botu `bot` ve `applications.commands` kapsamlarıyla davet et. Gereken izinler: Kanalları Görüntüle, Mesaj Gönder,
    Mesaj Geçmişini Oku, Tepki Ekle, Rolleri Yönet, Mesajları Sabitle, Herkesten Bahset.
 3. `gamers` rolünü oluştur, botun rolünü onun üstüne taşı.
