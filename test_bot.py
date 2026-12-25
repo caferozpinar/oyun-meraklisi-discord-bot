@@ -39,11 +39,15 @@ with tempfile.TemporaryDirectory() as d:
 
 
 class Channel:
-    def __init__(self, id, *pins):
-        self.id, self.name, self._pins = id, str(id), pins
+    def __init__(self, id, pins=(), history=()):
+        self.id, self.name, self._pins, self._history = id, str(id), pins, history
 
     async def pins(self):
         for m in self._pins:
+            yield m
+
+    async def history(self, limit):
+        for m in self._history:
             yield m
 
 
@@ -71,7 +75,11 @@ async def main():
     panel = NS(id=10, author=me, components=[NS(children=[NS(custom_id="oyun:perm")])])
     notice = NS(id=20, author=me, components=[])
     b = NS(user=me, panels={})
-    await bot.Bot.find_panel(b, NS(id=7, text_channels=[Channel(100, panel), Channel(200, notice)]))
+    await bot.Bot.find_panel(b, NS(id=7, text_channels=[Channel(100, [panel]), Channel(200, [notice])]))
+    assert b.panels == {7: 100}
+    # sabitlenmemiş panel de bulunmalı
+    b.panels = {}
+    await bot.Bot.find_panel(b, NS(id=7, text_channels=[Channel(100, history=[notice, panel]), Channel(200)]))
     assert b.panels == {7: 100}
 
     assert bot.PanelView().is_persistent()

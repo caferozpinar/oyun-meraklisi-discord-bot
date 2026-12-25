@@ -79,7 +79,7 @@ class Bot(discord.Client):
     def __init__(self):
         super().__init__(intents=discord.Intents(guilds=True))
         self.tree = app_commands.CommandTree(self)
-        self.panels = {}  # sunucu -> oyun kanalı; açılışta sabitlenmiş panelden bulunur
+        self.panels = {}  # sunucu -> oyun kanalı; açılışta panel mesajından bulunur
         self.last = {}  # kullanıcı -> son duyuru zamanı
 
     async def setup_hook(self):
@@ -92,17 +92,18 @@ class Bot(discord.Client):
         print(f"{self.user} hazır.")
 
     async def find_panel(self, guild):
-        """Botun sabitlenmiş en yeni panelinin bulunduğu kanal."""
+        """Botun en yeni panelinin bulunduğu kanal: sabitlenmişlere ve son 200 mesaja bakılır."""
         newest = 0
         for channel in guild.text_channels:
             try:
-                async for m in channel.pins():
-                    if m.author.id == self.user.id and is_panel(m) and m.id > newest:
-                        newest, self.panels[guild.id] = m.id, channel.id
+                for messages in (channel.pins(), channel.history(limit=200)):
+                    async for m in messages:
+                        if m.author.id == self.user.id and is_panel(m) and m.id > newest:
+                            newest, self.panels[guild.id] = m.id, channel.id
             except discord.Forbidden:
                 pass  # bot bu kanalı göremiyor
             except discord.HTTPException as e:
-                print(f"#{channel.name} sabitlenmişleri okunamadı: {e}")
+                print(f"#{channel.name} mesajları okunamadı: {e}")
 
     async def tend(self, message):
         """Saati gelen duyuruyu siler, açık duyurunun emoji sayısını doğru tutar."""
@@ -147,19 +148,14 @@ bot = Bot()
 async def panel(interaction: discord.Interaction):
     await interaction.response.defer(ephemeral=True)
     try:
-        message = await interaction.channel.send(
+        await interaction.channel.send(
             "**Oyun kanalına hoş geldin!**\n"
             "Oyun permi almak için aşağıdaki butona bas.\n"
             "Permi aldıktan sonra `/oyun` yazarak oyun duyurusu açabilirsin.", view=PanelView())
     except discord.Forbidden:
         return await interaction.followup.send("Bu kanala mesaj yazamıyorum, bota Mesaj Gönder yetkisi ver.")
-    try:
-        await message.pin()  # bot yeniden başlayınca oyun kanalını sabitlenmiş panelden bulur
-    except discord.HTTPException:
-        await message.delete()
-        return await interaction.followup.send("Paneli sabitleyemedim, bota Mesajları Sabitle yetkisi ver ve tekrar dene.")
     bot.panels[interaction.guild_id] = interaction.channel_id
-    await interaction.followup.send("Panel kuruldu.")
+    await interaction.followup.send("Panel kuruldu. Mesajı sabitlemeyi unutma.")
 
 
 @bot.tree.command(name="oyun", description="Oyun duyurusu açar")
